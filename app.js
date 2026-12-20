@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id), key='ghostmaps-v02-token';let state=null,busy=false;
-function show(id){if(id!=='game'){stopGPS();pauseStoryMedia();}for(const s of ['home','access','intro','game','finish']){const el=$(s);if(el)el.hidden=s!==id;}if(id!=='intro')for(const media of document.querySelectorAll('#introMedia audio,#introMedia video'))media.pause();}
+function show(id){if(id!=='game'){stopGPS();pauseStoryMedia();}if(id!=='game'&&id!=='finish')closeStoryPopup();for(const s of ['home','access','intro','game','finish']){const el=$(s);if(el)el.hidden=s!==id;}if(id!=='intro')for(const media of document.querySelectorAll('#introMedia audio,#introMedia video'))media.pause();}
 async function play(action,extra={}){if(busy)return;busy=true;try{const cfg=window.GM_CONFIG;const res=await fetch(cfg.url.replace(/\/$/,'')+'/rest/v1/rpc/gm_play',{method:'POST',headers:{apikey:cfg.key,'Content-Type':'application/json'},body:JSON.stringify({p_action:action,...extra})});const data=await res.json();if(!res.ok)throw Error(data.message||'Connection failed');state=data;try{localStorage.setItem(key,data.token)}catch(_){}if($('intro')&&state.step===0&&(action==='start'||(action==='resume'&&!introSeen())))renderIntro();else render();}catch(e){const target=action==='start'?'error':'feedback';if(action==='resume'){show('access');$('error').textContent=e.message;}else $(target).textContent=e.message;}finally{busy=false;}}
 function introSeen(){try{return localStorage.getItem('cmh-intro-'+state.token)==='1'}catch(_){return false}}
 function renderIntro(){const a=state.adventure||{},i=a.intro||{};show('intro');$('introTitle').textContent=a.title||state.title||'Your adventure awaits';$('introOrganisation').textContent=a.organisation||'CITY MYSTERY HUNT';$('introBriefing').textContent=i.briefing||a.briefing||a.description||'Your team is ready. Explore the locations, follow the clues and collect evidence to complete your adventure.';$('introTeam').textContent='Team: '+state.team;$('introMedia').replaceChildren();if(['audio','video'].includes(i.mediaType)&&typeof i.mediaUrl==='string'){try{const url=new URL(i.mediaUrl);if(url.protocol==='https:'){const media=document.createElement(i.mediaType);media.src=url.href;media.controls=true;media.preload='metadata';if(i.mediaType==='video')media.playsInline=true;$('introMedia').append(media)}}catch(_){}}}
@@ -71,19 +71,25 @@ if($('openMission'))$('openMission').onclick=()=>openPanel('mission');
 
 // Interactive story inbox. Event content comes only from the server's unlocked archive.
 const storyLabels={'message':'Text message','simulated call':'Incoming call','audio':'Audio recording','image':'Photograph','video':'Video transmission','voicemail':'Voicemail','evidence unlocked':'Evidence unlocked','unknown contact':'New contact','warning':'Warning'};
-let storyToken='',storySignature='',storyRead=new Set();
+let storyToken='',storySignature='',storyRead=new Set(),storyPopupKey='';
 function storyEvents(){return Array.isArray(state?.storyEvents)?state.storyEvents.filter(e=>e&&typeof e.id==='string'&&Object.hasOwn(storyLabels,e.type)):[]}
 function storyNode(tag,txt,cls){const node=document.createElement(tag);if(txt!==undefined)node.textContent=txt;if(cls)node.className=cls;return node}
 function storyURL(value){try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null}catch(_){return null}}
 function pauseStoryMedia(root=document){for(const m of root.querySelectorAll('.story-event audio,.story-event video'))m.pause()}
-function storyReadKey(){return 'cmh-story-read-'+storyToken}
-function markStoryRead(id){storyRead.add(id);try{localStorage.setItem(storyReadKey(),JSON.stringify([...storyRead]))}catch(_){}updateStoryNotice()}
+function storyReadKey(){return 'cmh-story-read-v2-'+storyToken}
+function storyEventKey(ev){
+ const raw=JSON.stringify([ev.id,ev.type,ev.trigger,ev.sender,ev.body,ev.url,ev.character]);
+ let hash=2166136261;for(let i=0;i<raw.length;i++){hash=Math.imul(hash^raw.charCodeAt(i),16777619)}
+ return ev.id+':'+(hash>>>0).toString(36)
+}
+function storyIsRead(ev){return storyRead.has(storyEventKey(ev))}
+function markStoryRead(id){const ev=storyEvents().find(e=>e.id===id);if(!ev)return;storyRead.add(storyEventKey(ev));try{localStorage.setItem(storyReadKey(),JSON.stringify([...storyRead]))}catch(_){}updateStoryNotice()}
 function updateStoryNotice(){
- const events=storyEvents(),unread=events.filter(e=>!storyRead.has(e.id)),call=unread.find(e=>e.type==='simulated call');
+ const events=storyEvents(),unread=events.filter(e=>!storyIsRead(e)),call=unread.find(e=>e.type==='simulated call');
  if($('storyNotice')){$('storyNotice').hidden=!unread.length;$('storyNoticeText').textContent=call?'Incoming fictional call from '+call.sender:unread.length+' new '+(unread.length===1?'transmission':'transmissions');$('storyNoticeOpen').textContent=call?'View call':'Open communications'}
  const label=$('storyCommsTab');if(label)label.textContent='Comms'+(unread.length?' ('+unread.length+')':'');
  if($('finishStoryTitle'))$('finishStoryTitle').textContent='Story archive'+(unread.length?' · '+unread.length+' unread':'');
- for(const card of document.querySelectorAll('[data-story-id]')){const read=storyRead.has(card.dataset.storyId);card.classList.toggle('story-unread',!read);const flag=card.querySelector('.story-flag');if(flag)flag.textContent=read?'Read':'New'}
+ for(const card of document.querySelectorAll('[data-story-id]')){const read=events.some(e=>e.id===card.dataset.storyId&&storyIsRead(e));card.classList.toggle('story-unread',!read);const flag=card.querySelector('.story-flag');if(flag)flag.textContent=read?'Read':'New'}
 }
 function storyMedia(ev,parent){
  const url=storyURL(ev.url);if(!url)return;
@@ -95,7 +101,7 @@ function storyCard(ev){
  const card=storyNode('article',undefined,'story-event');card.dataset.storyId=ev.id;
  const tag=storyNode('div',storyLabels[ev.type]+' · '+ev.checkpoint,'eyebrow');const flag=storyNode('span','New','story-flag');tag.append(' ',flag);
  const sender=storyNode('h3',ev.sender||'Unknown'),body=storyNode('div',undefined,'story-body');body.hidden=true;
- const actions=storyNode('div',undefined,'story-actions'),open=storyNode('button',ev.type==='simulated call'?(storyRead.has(ev.id)?'Replay call':'Answer call'):'Open transmission');
+ const actions=storyNode('div',undefined,'story-actions'),open=storyNode('button',ev.type==='simulated call'?(storyIsRead(ev)?'Replay call':'Answer call'):'Open transmission');
  open.type='button';let built=false;
  function reveal(){if(!built){if(ev.type==='simulated call')body.append(storyNode('p','Simulated call · fictional game content','muted'));if(ev.body)body.append(storyNode('p',ev.body,'story-text'));storyMedia(ev,body);built=true}body.hidden=false;open.textContent='Close';markStoryRead(ev.id)}
  open.onclick=()=>{if(body.hidden)reveal();else{pauseStoryMedia(card);body.hidden=true;open.textContent=ev.type==='simulated call'?'Replay call':'Open transmission'}};
@@ -105,14 +111,14 @@ function storyCard(ev){
 }
 function syncStory(){
  if(!state)return;
- if(storyToken!==state.token){storyToken=state.token;storySignature='';storyRead=new Set();try{const saved=JSON.parse(localStorage.getItem(storyReadKey())||'[]');if(Array.isArray(saved))storyRead=new Set(saved.filter(x=>typeof x==='string'))}catch(_){}}
+ if(storyToken!==state.token){closeStoryPopup();storyToken=state.token;storySignature='';storyRead=new Set();try{const saved=JSON.parse(localStorage.getItem(storyReadKey())||'[]');if(Array.isArray(saved))storyRead=new Set(saved.filter(x=>typeof x==='string'))}catch(_){}}
  const evs=storyEvents(),sig=JSON.stringify(evs);
  if(sig!==storySignature){
   storySignature=sig;
   for(const [id,list] of [['storyInbox',evs],['finishStoryInbox',evs],['storyEvidence',evs.filter(e=>e.type==='evidence unlocked'||e.type==='image')]]){
    const host=$(id);if(!host)continue;pauseStoryMedia(host);host.replaceChildren(...[...list].reverse().map(storyCard));
   }
-  if($('storyEmpty'))$('storyEmpty').hidden=evs.length>0;
+  if($('storyEmpty')){$('storyEmpty').hidden=evs.length>0;$('storyEmpty').textContent=Array.isArray(state.storyEvents)?'No transmissions received yet.':'Story delivery unavailable. Contact the adventure organiser.';}
   if($('finishStory'))$('finishStory').hidden=!evs.length;
   const chars=new Map();for(const e of evs){const c=e.character;if(c&&c.id&&c.name)chars.set(c.id,c);else if(e.sender&&e.type==='unknown contact')chars.set('sender:'+e.sender,{name:e.sender})}
   const host=$('storyContacts');if(host){host.replaceChildren();for(const c of chars.values()){const tile=storyNode('article',undefined,'story-contact');const url=storyURL(c.avatar);if(url){const img=storyNode('img');img.src=url;img.alt='';img.loading='lazy';tile.append(img)}const info=storyNode('div');info.append(storyNode('h3',c.name));if(c.role)info.append(storyNode('p',c.role,'muted'));tile.append(info);host.append(tile)}}
@@ -120,9 +126,39 @@ function syncStory(){
  }
  updateStoryNotice();
 }
-if($('storyNoticeOpen'))$('storyNoticeOpen').onclick=()=>openPanel('comms');
+// Modal delivery queue, derived from the same server archive as the Comms tab.
+function closeStoryPopup(){
+ const d=$('storyPopup');if(!d)return;
+ for(const m of d.querySelectorAll('audio,video'))m.pause();
+ if(d.open){if(typeof d.close==='function')d.close();else d.removeAttribute('open')}
+ $('storyPopupContent').replaceChildren();storyPopupKey='';
+}
+function presentStoryPopup(){
+ const d=$('storyPopup');if(!d||!state||($('game').hidden&&$('finish').hidden))return;
+ const unread=storyEvents().filter(e=>!storyIsRead(e)),ev=unread[0];
+ if(!ev){closeStoryPopup();return}
+ const eventKey=storyEventKey(ev);
+ if(d.open&&storyPopupKey===eventKey){$('storyPopupQueue').textContent=unread.length>1?unread.length+' transmissions waiting':'';return}
+ // Replace content only when the current event changes; GPS refreshes never restart media.
+ closeStoryPopup();pauseStoryMedia();storyPopupKey=eventKey;
+ $('storyPopupType').textContent=storyLabels[ev.type];$('storyPopupQueue').textContent=unread.length>1?unread.length+' transmissions waiting':'';
+ $('storyPopupSender').textContent=ev.sender||'Unknown';$('storyPopupCheckpoint').textContent=ev.checkpoint||'';
+ const host=$('storyPopupContent'),actions=$('storyPopupActions');actions.replaceChildren();
+ const isCall=ev.type==='simulated call';
+ d.dataset.kind=isCall?'call':ev.type==='warning'?'warning':'transmission';
+ const portrait=storyURL(ev.character?.avatar),img=$('storyPopupAvatar');img.hidden=!portrait;if(portrait)img.src=portrait;else img.removeAttribute('src');
+ function finish(){markStoryRead(ev.id);closeStoryPopup();presentStoryPopup()}
+ function button(label,fn,secondary=false){const b=storyNode('button',label,secondary?'secondary':'');b.type='button';b.onclick=fn;actions.append(b);return b}
+ function reveal(){host.replaceChildren();if(ev.body)host.append(storyNode('p',ev.body,'story-text'));storyMedia(ev,host);if(!ev.body&&!storyURL(ev.url))host.append(storyNode('p','No additional message.','muted'))}
+ if(isCall){host.append(storyNode('p','Incoming simulated call','story-incoming'),storyNode('p','Answer to hear or read the transmission.','muted'));button('Answer call',()=>{reveal();actions.replaceChildren();button('End call',finish).focus()});button('Decline',finish,true)}
+ else{reveal();button(unread.length>1?'Continue to next message':'Continue adventure',finish)}
+ if(typeof d.showModal==='function')d.showModal();else d.setAttribute('open','');
+ d.querySelector('button')?.focus();
+}
+if($('storyPopup'))$('storyPopup').addEventListener('cancel',e=>e.preventDefault());
+if($('storyNoticeOpen'))$('storyNoticeOpen').onclick=()=>{presentStoryPopup();if(!$('storyPopup')?.open)openPanel('comms')};
 
-function render(){syncStory();if(state.step>=state.total){show('finish');$('result').textContent=state.team+' completed the adventure';$('score').textContent=`Score: ${state.score} / ${state.total*100}`;return;}show('game');const p=state.puzzle;const title=state.adventure?.title||state.title||'Adventure';document.title=title+' | City Mystery Hunt';$('status').textContent=`${state.team} · Investigation ${state.step+1} of ${state.total}`;$('progress').max=state.total;$('progress').value=state.step;for(const k of ['title','story','question'])$(k).textContent=p[k];$('location').textContent='Suggested location: '+p.location;$('map').href='https://www.openstreetmap.org/search?query='+encodeURIComponent([p.location,state.adventure?.town||state.town].filter(Boolean).join(', '));$('answer').value='';$('feedback').textContent=state.message;$('journal').replaceChildren(...state.journal.map(v=>{const li=document.createElement('li');li.textContent=v;return li;}));if($('gameTitle')){$('gameTitle').textContent=title;$('objectiveTitle').textContent=p.title;$('objectiveLocation').textContent=p.location;$('evidenceEmpty').hidden=state.journal.length>0;const step=state.token+':'+state.step;if(step!==hubStep){hubStep=step;openPanel('map');updateMap(p);updateArrival()}else {updateArrival();openPanel(hubPanel)}syncFog()}}
+function render(){syncStory();if(state.step>=state.total){show('finish');$('result').textContent=state.team+' completed the adventure';$('score').textContent=`Score: ${state.score} / ${state.total*100}`;presentStoryPopup();return;}show('game');presentStoryPopup();const p=state.puzzle;const title=state.adventure?.title||state.title||'Adventure';document.title=title+' | City Mystery Hunt';$('status').textContent=`${state.team} · Investigation ${state.step+1} of ${state.total}`;$('progress').max=state.total;$('progress').value=state.step;for(const k of ['title','story','question'])$(k).textContent=p[k];$('location').textContent='Suggested location: '+p.location;$('map').href='https://www.openstreetmap.org/search?query='+encodeURIComponent([p.location,state.adventure?.town||state.town].filter(Boolean).join(', '));$('answer').value='';$('feedback').textContent=state.message;$('journal').replaceChildren(...state.journal.map(v=>{const li=document.createElement('li');li.textContent=v;return li;}));if($('gameTitle')){$('gameTitle').textContent=title;$('objectiveTitle').textContent=p.title;$('objectiveLocation').textContent=p.location;$('evidenceEmpty').hidden=state.journal.length>0;const step=state.token+':'+state.step;if(step!==hubStep){hubStep=step;openPanel('map');updateMap(p);updateArrival()}else {updateArrival();openPanel(hubPanel)}syncFog()}presentStoryPopup()}
 $('open').onclick=()=>show('access');$('resume').onclick=()=>{const token=localStorage.getItem(key);if(token)play('resume',{p_token:token});else show('access');};$('accessForm').onsubmit=e=>{e.preventDefault();play('start',{p_code:$('code').value,p_team:$('team').value});};$('hint').onclick=()=>missionUnlocked()&&play('hint',{p_token:state.token,p_step:state.step});$('answerForm').onsubmit=e=>{e.preventDefault();if(!missionUnlocked())return;play('answer',{p_token:state.token,p_step:state.step,p_answer:$('answer').value});};$('reset').onclick=()=>show('home');
 
 const launchCode=sessionStorage.getItem('cmh-launch-code');if(launchCode){sessionStorage.removeItem('cmh-launch-code');$('code').value=launchCode;show('access');}
