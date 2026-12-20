@@ -75,7 +75,7 @@ let storyToken='',storySignature='',storyRead=new Set(),storyPopupKey='';
 function storyEvents(){return Array.isArray(state?.storyEvents)?state.storyEvents.filter(e=>e&&typeof e.id==='string'&&Object.hasOwn(storyLabels,e.type)):[]}
 function storyNode(tag,txt,cls){const node=document.createElement(tag);if(txt!==undefined)node.textContent=txt;if(cls)node.className=cls;return node}
 function storyURL(value){try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null}catch(_){return null}}
-function pauseStoryMedia(root=document){for(const m of root.querySelectorAll('.story-event audio,.story-event video'))m.pause()}
+function pauseStoryMedia(root=document){for(const m of root.querySelectorAll('.story-event audio,.story-event video'))m.pause();for(const f of root.querySelectorAll('.story-event iframe[data-drive-preview]'))f.src='about:blank'}
 function storyReadKey(){return 'cmh-story-read-v2-'+storyToken}
 function storyMediaKind(ev){if(ev.type==='simulated call')return ev.mediaKind==='video'?'video':'audio';if(['audio','voicemail'].includes(ev.type))return 'audio';if(['video','image'].includes(ev.type))return ev.type;return ['audio','video','image'].includes(ev.mediaKind)?ev.mediaKind:'link'}
 function storyTypeLabel(ev){return ev.type==='simulated call'&&storyMediaKind(ev)==='video'?'Incoming video call':storyLabels[ev.type]}
@@ -99,7 +99,9 @@ function playStoryRecording(media,status){
 function storyMedia(ev,parent,{autoplay=false}={}){
  const url=storyURL(ev.url);if(!url)return;
  const kind=storyMediaKind(ev),tag=kind==='image'?'img':kind==='link'?null:kind;
- if(tag){
+ const drive=StoryMediaLinks.driveFile(url);
+ if(drive){parent.append(storyNode('p','Google Drive recording — tap Play in the preview. If it does not load, open the file below.','muted'));StoryMediaLinks.embed(parent,drive,kind)}
+ else if(tag){
   const media=storyNode(tag),status=storyNode('p','','muted story-media-status');
   status.setAttribute('aria-live','polite');
   if(tag==='img'){media.alt='Evidence from '+ev.sender;media.loading='lazy'}else{media.preload='metadata';media.controls=true;if(tag==='video')media.playsInline=true;media.addEventListener('playing',()=>status.textContent='');}
@@ -107,7 +109,7 @@ function storyMedia(ev,parent,{autoplay=false}={}){
   media.src=url;parent.append(media,status);
   if(autoplay&&tag!=='img')playStoryRecording(media,status);
  }
- const link=storyNode('a','Open media in new tab');link.href=url;link.target='_blank';link.rel='noopener noreferrer';parent.append(link);
+ const link=storyNode('a','Open media in new tab');link.href=drive?.view||url;link.target='_blank';link.rel='noopener noreferrer';parent.append(link);
 }
 function storyCard(ev){
  const card=storyNode('article',undefined,'story-event');card.dataset.storyId=ev.id;
@@ -115,7 +117,7 @@ function storyCard(ev){
  const sender=storyNode('h3',ev.sender||'Unknown'),body=storyNode('div',undefined,'story-body');body.hidden=true;
  const actions=storyNode('div',undefined,'story-actions'),open=storyNode('button',ev.type==='simulated call'?(storyIsRead(ev)?'Replay call':'Answer call'):'Open transmission');
  open.type='button';let built=false;
- function reveal(){if(!built){if(ev.type==='simulated call')body.append(storyNode('p','Simulated call · fictional game content','muted'));if(ev.body)body.append(storyNode('p',ev.body,'story-text'));storyMedia(ev,body,{autoplay:ev.type==='simulated call'});built=true}else if(ev.type==='simulated call'){const media=body.querySelector('audio,video'),status=body.querySelector('.story-media-status');if(media&&status){media.currentTime=0;playStoryRecording(media,status)}}body.hidden=false;open.textContent='Close';markStoryRead(ev.id)}
+ function reveal(){if(!built){if(ev.type==='simulated call')body.append(storyNode('p','Simulated call · fictional game content','muted'));if(ev.body)body.append(storyNode('p',ev.body,'story-text'));storyMedia(ev,body,{autoplay:ev.type==='simulated call'});built=true}else if(StoryMediaLinks.driveFile(ev.url)){const frame=body.querySelector('iframe[data-drive-preview]');if(frame)frame.src=frame.dataset.drivePreview}else if(ev.type==='simulated call'){const media=body.querySelector('audio,video'),status=body.querySelector('.story-media-status');if(media&&status){media.currentTime=0;playStoryRecording(media,status)}}body.hidden=false;open.textContent='Close';markStoryRead(ev.id)}
  open.onclick=()=>{if(body.hidden)reveal();else{pauseStoryMedia(card);body.hidden=true;open.textContent=ev.type==='simulated call'?'Replay call':'Open transmission'}};
  actions.append(open);
  if(ev.type==='simulated call'){const decline=storyNode('button','Decline','secondary');decline.type='button';decline.onclick=()=>{pauseStoryMedia(card);body.hidden=true;open.textContent='Replay call';markStoryRead(ev.id);decline.hidden=true};actions.append(decline)}
@@ -141,7 +143,7 @@ function syncStory(){
 // Modal delivery queue, derived from the same server archive as the Comms tab.
 function closeStoryPopup(){
  const d=$('storyPopup');if(!d)return;
- for(const m of d.querySelectorAll('audio,video'))m.pause();
+ for(const m of d.querySelectorAll('audio,video'))m.pause();for(const f of d.querySelectorAll('iframe[data-drive-preview]'))f.src='about:blank';
  if(d.open){if(typeof d.close==='function')d.close();else d.removeAttribute('open')}
  $('storyPopupContent').replaceChildren();storyPopupKey='';
 }
