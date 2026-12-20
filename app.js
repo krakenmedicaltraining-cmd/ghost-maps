@@ -70,7 +70,7 @@ for(const el of document.querySelectorAll('[data-panel]'))el.onclick=()=>openPan
 if($('openMission'))$('openMission').onclick=()=>openPanel('mission');
 
 // Interactive story inbox. Event content comes only from the server's unlocked archive.
-const storyLabels={'message':'Text message','simulated call':'Incoming call','audio':'Audio recording','image':'Photograph','video':'Video transmission','voicemail':'Voicemail','evidence unlocked':'Evidence unlocked','unknown contact':'New contact','warning':'Warning'};
+const storyLabels={'message':'Text message','simulated call':'Incoming call','audio':'Audio recording','image':'Photograph','video':'Video transmission','voicemail':'Voicemail','evidence unlocked':'Evidence unlocked','unknown contact':'New contact','warning':'Warning','decision':'Story decision'};
 let storyToken='',storySignature='',storyRead=new Set(),storyPopupKey='';
 function storyEvents(){return Array.isArray(state?.storyEvents)?state.storyEvents.filter(e=>e&&typeof e.id==='string'&&Object.hasOwn(storyLabels,e.type)):[]}
 function storyNode(tag,txt,cls){const node=document.createElement(tag);if(txt!==undefined)node.textContent=txt;if(cls)node.className=cls;return node}
@@ -84,7 +84,7 @@ function storyEventKey(ev){
  let hash=2166136261;for(let i=0;i<raw.length;i++){hash=Math.imul(hash^raw.charCodeAt(i),16777619)}
  return ev.id+':'+(hash>>>0).toString(36)
 }
-function storyIsRead(ev){return storyRead.has(storyEventKey(ev))}
+function storyIsRead(ev){return ev.type==='decision'?!!ev.selectedChoice:storyRead.has(storyEventKey(ev))}
 function markStoryRead(id){const ev=storyEvents().find(e=>e.id===id);if(!ev)return;storyRead.add(storyEventKey(ev));try{localStorage.setItem(storyReadKey(),JSON.stringify([...storyRead]))}catch(_){}updateStoryNotice()}
 function updateStoryNotice(){
  const events=storyEvents(),unread=events.filter(e=>!storyIsRead(e)),call=unread.find(e=>e.type==='simulated call');
@@ -111,10 +111,28 @@ function storyMedia(ev,parent,{autoplay=false}={}){
  }
  const link=storyNode('a','Open media in new tab');link.href=drive?.view||url;link.target='_blank';link.rel='noopener noreferrer';parent.append(link);
 }
+async function chooseStoryOption(ev,choice,controls,status){
+ if(busy){status.textContent='Please wait for the current game action to finish.';return}
+ busy=true;const token=state?.token;const buttons=Array.from(controls.querySelectorAll('button'));buttons.forEach(b=>b.disabled=true);status.textContent='Saving your decision…';
+ try{
+  const cfg=window.GM_CONFIG,res=await fetch(cfg.url.replace(/\/$/,'')+'/rest/v1/rpc/gm_story_choose',{method:'POST',headers:{apikey:cfg.key,'Content-Type':'application/json'},body:JSON.stringify({p_token:token,p_decision_id:ev.decisionId,p_choice_id:choice.id})});
+  const data=await res.json();if(!res.ok)throw Error(data.message||'Unable to save decision');if(state?.token!==token)return;
+  state=data;closeStoryPopup();render();
+ }catch(e){status.textContent=e.message||'Connection failed. Try again.';buttons.forEach(b=>b.disabled=false)}finally{busy=false}
+}
+function storyDecisionControls(ev,parent){
+ const wrap=storyNode('div',undefined,'story-choice-options'),status=storyNode('p','','muted');status.setAttribute('aria-live','polite');parent.append(wrap,status);
+ if(ev.selectedChoice){wrap.append(storyNode('p','Your team chose: '+(ev.selectedLabel||ev.choices?.find(c=>c.id===ev.selectedChoice)?.label||'Saved choice'),'story-choice-selected'));return}
+ wrap.append(storyNode('p','Choose carefully. Your team can only make this decision once.','muted'));
+ const options=Array.isArray(ev.choices)?ev.choices:[];
+ for(const c of options){const b=storyNode('button',c.label||'Choose','story-choice-button');b.type='button';b.onclick=()=>{if(confirm('Choose “'+c.label+'”? This decision cannot be changed.'))chooseStoryOption(ev,c,wrap,status)};wrap.append(b)}
+ if(!options.length)status.textContent='No choices are available. Contact your organiser.';
+}
 function storyCard(ev){
  const card=storyNode('article',undefined,'story-event');card.dataset.storyId=ev.id;
  const tag=storyNode('div',storyTypeLabel(ev)+' · '+ev.checkpoint,'eyebrow');const flag=storyNode('span','New','story-flag');tag.append(' ',flag);
  const sender=storyNode('h3',ev.sender||'Unknown'),body=storyNode('div',undefined,'story-body');body.hidden=true;
+ if(ev.type==='decision'){body.hidden=false;if(ev.body)body.append(storyNode('p',ev.body,'story-text'));storyDecisionControls(ev,body);card.append(tag,sender,body);return card}
  const actions=storyNode('div',undefined,'story-actions'),open=storyNode('button',ev.type==='simulated call'?(storyIsRead(ev)?'Replay call':'Answer call'):'Open transmission');
  open.type='button';let built=false;
  function reveal(){if(!built){if(ev.type==='simulated call')body.append(storyNode('p','Simulated call · fictional game content','muted'));if(ev.body)body.append(storyNode('p',ev.body,'story-text'));storyMedia(ev,body,{autoplay:ev.type==='simulated call'});built=true}else if(StoryMediaLinks.driveFile(ev.url)){const frame=body.querySelector('iframe[data-drive-preview]');if(frame)frame.src=frame.dataset.drivePreview}else if(ev.type==='simulated call'){const media=body.querySelector('audio,video'),status=body.querySelector('.story-media-status');if(media&&status){media.currentTime=0;playStoryRecording(media,status)}}body.hidden=false;open.textContent='Close';markStoryRead(ev.id)}
@@ -159,12 +177,13 @@ function presentStoryPopup(){
  $('storyPopupSender').textContent=ev.sender||'Unknown';$('storyPopupCheckpoint').textContent=ev.checkpoint||'';
  const host=$('storyPopupContent'),actions=$('storyPopupActions');actions.replaceChildren();
  const isCall=ev.type==='simulated call';
- d.dataset.kind=isCall?'call':ev.type==='warning'?'warning':'transmission';
+ d.dataset.kind=isCall?'call':ev.type==='warning'?'warning':ev.type==='decision'?'decision':'transmission';
  const portrait=storyURL(ev.character?.avatar),img=$('storyPopupAvatar');img.hidden=!portrait;if(portrait)img.src=portrait;else img.removeAttribute('src');
  function finish(){markStoryRead(ev.id);closeStoryPopup();presentStoryPopup()}
  function button(label,fn,secondary=false){const b=storyNode('button',label,secondary?'secondary':'');b.type='button';b.onclick=fn;actions.append(b);return b}
  function reveal(autoplay=false){host.replaceChildren();if(ev.body)host.append(storyNode('p',ev.body,'story-text'));storyMedia(ev,host,{autoplay});if(!ev.body&&!storyURL(ev.url))host.append(storyNode('p','No additional message.','muted'))}
- if(isCall){host.append(storyNode('p',storyMediaKind(ev)==='video'?'Incoming simulated video call':'Incoming simulated call','story-incoming'),storyNode('p','Answer to hear or read the transmission.','muted'));button('Answer call',()=>{reveal(true);actions.replaceChildren();button('End call',finish).focus()});button('Decline',finish,true)}
+ if(ev.type==='decision'){if(ev.body)host.append(storyNode('p',ev.body,'story-text'));storyDecisionControls(ev,host)}
+ else if(isCall){host.append(storyNode('p',storyMediaKind(ev)==='video'?'Incoming simulated video call':'Incoming simulated call','story-incoming'),storyNode('p','Answer to hear or read the transmission.','muted'));button('Answer call',()=>{reveal(true);actions.replaceChildren();button('End call',finish).focus()});button('Decline',finish,true)}
  else{reveal();button(unread.length>1?'Continue to next message':'Continue adventure',finish)}
  if(typeof d.showModal==='function')d.showModal();else d.setAttribute('open','');
  d.querySelector('button')?.focus();
