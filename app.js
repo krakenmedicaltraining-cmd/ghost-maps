@@ -77,8 +77,10 @@ function storyNode(tag,txt,cls){const node=document.createElement(tag);if(txt!==
 function storyURL(value){try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null}catch(_){return null}}
 function pauseStoryMedia(root=document){for(const m of root.querySelectorAll('.story-event audio,.story-event video'))m.pause()}
 function storyReadKey(){return 'cmh-story-read-v2-'+storyToken}
+function storyMediaKind(ev){if(ev.type==='simulated call')return ev.mediaKind==='video'?'video':'audio';if(['audio','voicemail'].includes(ev.type))return 'audio';if(['video','image'].includes(ev.type))return ev.type;return ['audio','video','image'].includes(ev.mediaKind)?ev.mediaKind:'link'}
+function storyTypeLabel(ev){return ev.type==='simulated call'&&storyMediaKind(ev)==='video'?'Incoming video call':storyLabels[ev.type]}
 function storyEventKey(ev){
- const raw=JSON.stringify([ev.id,ev.type,ev.trigger,ev.sender,ev.body,ev.url,ev.character]);
+ const raw=JSON.stringify([ev.id,ev.type,ev.trigger,ev.sender,ev.body,ev.url,ev.character,...((ev.type==='simulated call'&&storyMediaKind(ev)==='video'||!['simulated call','audio','voicemail','image','video'].includes(ev.type)&&storyMediaKind(ev)!=='link')?[storyMediaKind(ev)]:[])]);
  let hash=2166136261;for(let i=0;i<raw.length;i++){hash=Math.imul(hash^raw.charCodeAt(i),16777619)}
  return ev.id+':'+(hash>>>0).toString(36)
 }
@@ -91,19 +93,29 @@ function updateStoryNotice(){
  if($('finishStoryTitle'))$('finishStoryTitle').textContent='Story archive'+(unread.length?' · '+unread.length+' unread':'');
  for(const card of document.querySelectorAll('[data-story-id]')){const read=events.some(e=>e.id===card.dataset.storyId&&storyIsRead(e));card.classList.toggle('story-unread',!read);const flag=card.querySelector('.story-flag');if(flag)flag.textContent=read?'Read':'New'}
 }
-function storyMedia(ev,parent){
+function playStoryRecording(media,status){
+ try{const playing=media.play();if(playing&&typeof playing.catch==='function')playing.catch(()=>{status.textContent='Tap Play to start the recording.'})}catch(_){status.textContent='Tap Play to start the recording.'}
+}
+function storyMedia(ev,parent,{autoplay=false}={}){
  const url=storyURL(ev.url);if(!url)return;
- const mediaTag=ev.type==='image'?'img':ev.type==='video'?'video':['audio','voicemail','simulated call'].includes(ev.type)?'audio':null;
- if(mediaTag){const media=storyNode(mediaTag);media.src=url;if(mediaTag==='img'){media.alt='Evidence from '+ev.sender;media.loading='lazy'}else{media.preload='none';media.controls=true;if(mediaTag==='video')media.playsInline=true}parent.append(media)}
+ const kind=storyMediaKind(ev),tag=kind==='image'?'img':kind==='link'?null:kind;
+ if(tag){
+  const media=storyNode(tag),status=storyNode('p','','muted story-media-status');
+  status.setAttribute('aria-live','polite');
+  if(tag==='img'){media.alt='Evidence from '+ev.sender;media.loading='lazy'}else{media.preload='metadata';media.controls=true;if(tag==='video')media.playsInline=true;media.addEventListener('playing',()=>status.textContent='');}
+  media.addEventListener('error',()=>status.textContent='Media could not be played. Try opening the file below or reading the transcript.');
+  media.src=url;parent.append(media,status);
+  if(autoplay&&tag!=='img')playStoryRecording(media,status);
+ }
  const link=storyNode('a','Open media in new tab');link.href=url;link.target='_blank';link.rel='noopener noreferrer';parent.append(link);
 }
 function storyCard(ev){
  const card=storyNode('article',undefined,'story-event');card.dataset.storyId=ev.id;
- const tag=storyNode('div',storyLabels[ev.type]+' · '+ev.checkpoint,'eyebrow');const flag=storyNode('span','New','story-flag');tag.append(' ',flag);
+ const tag=storyNode('div',storyTypeLabel(ev)+' · '+ev.checkpoint,'eyebrow');const flag=storyNode('span','New','story-flag');tag.append(' ',flag);
  const sender=storyNode('h3',ev.sender||'Unknown'),body=storyNode('div',undefined,'story-body');body.hidden=true;
  const actions=storyNode('div',undefined,'story-actions'),open=storyNode('button',ev.type==='simulated call'?(storyIsRead(ev)?'Replay call':'Answer call'):'Open transmission');
  open.type='button';let built=false;
- function reveal(){if(!built){if(ev.type==='simulated call')body.append(storyNode('p','Simulated call · fictional game content','muted'));if(ev.body)body.append(storyNode('p',ev.body,'story-text'));storyMedia(ev,body);built=true}body.hidden=false;open.textContent='Close';markStoryRead(ev.id)}
+ function reveal(){if(!built){if(ev.type==='simulated call')body.append(storyNode('p','Simulated call · fictional game content','muted'));if(ev.body)body.append(storyNode('p',ev.body,'story-text'));storyMedia(ev,body,{autoplay:ev.type==='simulated call'});built=true}else if(ev.type==='simulated call'){const media=body.querySelector('audio,video'),status=body.querySelector('.story-media-status');if(media&&status){media.currentTime=0;playStoryRecording(media,status)}}body.hidden=false;open.textContent='Close';markStoryRead(ev.id)}
  open.onclick=()=>{if(body.hidden)reveal();else{pauseStoryMedia(card);body.hidden=true;open.textContent=ev.type==='simulated call'?'Replay call':'Open transmission'}};
  actions.append(open);
  if(ev.type==='simulated call'){const decline=storyNode('button','Decline','secondary');decline.type='button';decline.onclick=()=>{pauseStoryMedia(card);body.hidden=true;open.textContent='Replay call';markStoryRead(ev.id);decline.hidden=true};actions.append(decline)}
@@ -141,7 +153,7 @@ function presentStoryPopup(){
  if(d.open&&storyPopupKey===eventKey){$('storyPopupQueue').textContent=unread.length>1?unread.length+' transmissions waiting':'';return}
  // Replace content only when the current event changes; GPS refreshes never restart media.
  closeStoryPopup();pauseStoryMedia();storyPopupKey=eventKey;
- $('storyPopupType').textContent=storyLabels[ev.type];$('storyPopupQueue').textContent=unread.length>1?unread.length+' transmissions waiting':'';
+ $('storyPopupType').textContent=storyTypeLabel(ev);$('storyPopupQueue').textContent=unread.length>1?unread.length+' transmissions waiting':'';
  $('storyPopupSender').textContent=ev.sender||'Unknown';$('storyPopupCheckpoint').textContent=ev.checkpoint||'';
  const host=$('storyPopupContent'),actions=$('storyPopupActions');actions.replaceChildren();
  const isCall=ev.type==='simulated call';
@@ -149,8 +161,8 @@ function presentStoryPopup(){
  const portrait=storyURL(ev.character?.avatar),img=$('storyPopupAvatar');img.hidden=!portrait;if(portrait)img.src=portrait;else img.removeAttribute('src');
  function finish(){markStoryRead(ev.id);closeStoryPopup();presentStoryPopup()}
  function button(label,fn,secondary=false){const b=storyNode('button',label,secondary?'secondary':'');b.type='button';b.onclick=fn;actions.append(b);return b}
- function reveal(){host.replaceChildren();if(ev.body)host.append(storyNode('p',ev.body,'story-text'));storyMedia(ev,host);if(!ev.body&&!storyURL(ev.url))host.append(storyNode('p','No additional message.','muted'))}
- if(isCall){host.append(storyNode('p','Incoming simulated call','story-incoming'),storyNode('p','Answer to hear or read the transmission.','muted'));button('Answer call',()=>{reveal();actions.replaceChildren();button('End call',finish).focus()});button('Decline',finish,true)}
+ function reveal(autoplay=false){host.replaceChildren();if(ev.body)host.append(storyNode('p',ev.body,'story-text'));storyMedia(ev,host,{autoplay});if(!ev.body&&!storyURL(ev.url))host.append(storyNode('p','No additional message.','muted'))}
+ if(isCall){host.append(storyNode('p',storyMediaKind(ev)==='video'?'Incoming simulated video call':'Incoming simulated call','story-incoming'),storyNode('p','Answer to hear or read the transmission.','muted'));button('Answer call',()=>{reveal(true);actions.replaceChildren();button('End call',finish).focus()});button('Decline',finish,true)}
  else{reveal();button(unread.length>1?'Continue to next message':'Continue adventure',finish)}
  if(typeof d.showModal==='function')d.showModal();else d.setAttribute('open','');
  d.querySelector('button')?.focus();
