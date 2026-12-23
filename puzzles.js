@@ -5,9 +5,11 @@ window.CMHPuzzles=(()=>{
  const lines=v=>String(v||'').split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
  const distinct=a=>new Set(a.map(x=>x.toLowerCase())).size===a.length;
  const validLabels=(a,min,max)=>a.length>=min&&a.length<=max&&distinct(a)&&a.every(x=>x.length<=160);
- const TYPES=['text','numeric lock','word lock','symbol lock','cipher','observation','multiple choice','sequence','matching pairs','suspect accusation','visit'];
+ const TYPES=['text','numeric lock','word lock','symbol lock','cipher','observation','multiple choice','sequence','matching pairs','suspect accusation','use item','combine items','visit'];
  function compileDraft(p){
   const typ=p.type||'text',raw=lines(p.answer),options=lines(p.options),answers=raw.map(x=>x.toLowerCase());let ui={};
+  const refs=Array.isArray(p.itemRefs)?p.itemRefs:[];if(refs.length>6||new Set(refs).size!==refs.length)throw Error('Select up to six distinct items.');
+  if(['use item','combine items'].includes(typ)){if(typ==='use item'&&refs.length!==1||typ==='combine items'&&(refs.length<2||refs.length>4))throw Error(typ==='use item'?'Select exactly one item.':'Select 2–4 items to combine.');return {ui:{type:typ,count:refs.length},answers:['cmh-items:'+refs.slice().sort().join('|')],options:[]}}
   if(typ==='numeric lock'&&answers.length&&answers.every(x=>/^[0-9]{1,10}$/.test(x)&&x.length===answers[0].length))ui={type:typ,length:answers[0].length};
   if(typ==='word lock'){if(!answers.length||!answers.every(x=>/^[a-z]{2,16}$/.test(x)&&x.length===answers[0].length))throw Error('Word lock: use 2–16 letters, all words the same length.');ui={type:typ,length:answers[0].length}}
   if(typ==='symbol lock'){const seq=raw.length===1?raw[0].toLowerCase().split(/\s+/):[];if(seq.length<2||seq.length>8||!seq.every(x=>symbolNames.includes(x)))throw Error('Symbol lock: enter 2–8 valid symbol names separated by spaces.');return {ui:{type:typ,length:seq.length},answers:[seq.join(' ')],options:[]}}
@@ -20,11 +22,17 @@ window.CMHPuzzles=(()=>{
  const node=(tag,t,cls)=>{const e=document.createElement(tag);if(t!==undefined)e.textContent=t;if(cls)e.className=cls;return e};
  function button(parent,t,fn,label){const b=node('button',t);b.type='button';if(label)b.setAttribute('aria-label',label);b.onclick=fn;parent.append(b);return b}
  function rotate(text,n){return text.replace(/[A-Za-z]/g,c=>{const base=c<='Z'?65:97;return String.fromCharCode(base+(c.charCodeAt(0)-base+n+26)%26)})}
- function mount(host,ui,options=[],disabled=false){
-  host.replaceChildren();const typ=ui?.type;if(!['numeric lock','word lock','symbol lock','cipher','sequence','matching pairs','suspect accusation'].includes(typ))return null;
+ function mount(host,ui,options=[],disabled=false,inventory=[]){
+  host.replaceChildren();const typ=ui?.type;if(!['numeric lock','word lock','symbol lock','cipher','sequence','matching pairs','suspect accusation','use item','combine items'].includes(typ))return null;
   const shell=node('div',undefined,'puzzle-interactive');host.append(shell);let read=()=>null;
   const length=Number(ui.length);
-  if(typ==='numeric lock'||typ==='word lock'){
+  if(typ==='use item'||typ==='combine items'){
+   const count=Number(ui.count),items=Array.isArray(inventory)?inventory.filter(x=>x&&typeof x.id==='string'):[],selected=new Set();
+   shell.append(node('p',typ==='use item'?'Choose an item from your inventory to use.':'Choose '+count+' items to combine.'));const counter=node('p','','muted');counter.setAttribute('aria-live','polite');shell.append(counter);const pool=node('div',undefined,'puzzle-list');shell.append(pool);const buttons=[];
+   function update(){counter.textContent=selected.size+' / '+count+' selected';for(const [item,b] of buttons){b.setAttribute('aria-pressed',String(selected.has(item.id)));b.disabled=disabled||selected.size>=count&&!selected.has(item.id)}}
+   for(const item of items){const b=button(pool,(item.title||'Item')+' · '+(item.kind||'object'),()=>{if(selected.has(item.id))selected.delete(item.id);else if(selected.size<count)selected.add(item.id);update()});buttons.push([item,b])}
+   if(!items.length)shell.append(node('p','Your inventory is empty. Explore the available locations and collect items.','muted'));button(shell,'Clear selection',()=>{selected.clear();update()});update();read=()=>selected.size===count?'cmh-items:'+[...selected].sort().join('|'):null;
+  }else if(typ==='numeric lock'||typ==='word lock'){
    const numeric=typ==='numeric lock',chars=numeric?'1234567890':'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
    const label=node('label',numeric?'Enter the combination':'Enter the password'),input=node('input');input.type='text';input.inputMode=numeric?'numeric':'text';input.autocomplete='off';input.maxLength=length;input.placeholder='•'.repeat(length);input.className='puzzle-code';input.setAttribute('aria-label',numeric?'Lock combination':'Lock password');
    const clean=()=>{input.value=(numeric?input.value.replace(/\D/g,''):input.value.toUpperCase().replace(/[^A-Z]/g,'')).slice(0,length)};input.oninput=clean;label.append(input);shell.append(label,node('p',length+(numeric?' digits':' letters'),'muted'));const pad=node('div',undefined,numeric?'puzzle-pad numeric':'puzzle-pad letters');shell.append(pad);for(const c of chars)button(pad,c,()=>{input.value+=c;clean()});button(pad,'⌫',()=>{input.value=input.value.slice(0,-1)},'Delete last character');button(pad,'Clear',()=>{input.value=''});read=()=>input.value.length===length?input.value:null;
