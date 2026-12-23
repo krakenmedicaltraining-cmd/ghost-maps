@@ -15,7 +15,7 @@ window.CMHItemAuthor=(()=>{
    for(const ev of p.events||[]){
     if(!['evidence unlocked','image'].includes(ev.type)||ev.condition?.decisionId||ev.condition?.choiceId||!['arrival','correct answer'].includes(ev.trigger)||i===index&&ev.trigger!=='arrival')continue;
     if(!ev.itemId)ev.itemId=crypto.randomUUID();
-    out.push({id:'event:'+p.id+':'+ev.itemId,title:ev.itemTitle||ev.sender||'Collectible item',kind:ev.itemKind||(ev.type==='image'?'photograph':'clue'),body:ev.body||'',source:p.name,trigger:ev.trigger==='arrival'?'On arrival':'After solving'});
+    out.push({id:'event:'+p.id+':'+ev.itemId,title:ev.itemTitle||ev.sender||'Collectible item',kind:ev.itemKind||(ev.type==='image'?'photograph':'clue'),body:ev.body||'',source:p.name,trigger:(ev.trigger==='arrival'?'On arrival':'After solving')+(ev.collectMode==='search'?' · Search location':ev.collectMode==='character'?' · Accept from character':'')});
    }
   }
   return out;

@@ -1,0 +1,5 @@
+/* Digital collectibles and inspectable inventory. */
+.pickup-list{margin:14px 0;padding:14px;border:1px solid var(--gold,#e5ba70);border-radius:10px;background:var(--panel,#18232c)}
+.pickup-list h3{margin:0 0 10px}.pickup-card{margin:0;padding:14px;border-radius:9px}.pickup-card h4{margin:8px 0}.pickup-card p{overflow-wrap:anywhere;white-space:pre-wrap}.pickup-card p:empty{display:none}.pickup-card button{width:100%;margin:8px 0 0}
+.item-inspect{margin-top:10px}.item-inspect summary{cursor:pointer;font-weight:700;color:var(--gold,#e5ba70)}.item-inspect .inv-copy{white-space:pre-wrap;overflow-wrap:anywhere}.item-photo{width:100%;max-height:250px;object-fit:contain;display:block;margin:10px 0}
+.cmh-pickup-marker{background:transparent!important;border:0!important}.cmh-pickup-marker span{display:grid;place-items:center;width:30px;height:30px;border:2px solid #fff;border-radius:50%;background:#e5ba70;color:#10171d;font-size:18px;font-weight:800;box-shadow:0 2px 8px #0009}

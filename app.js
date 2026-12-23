@@ -23,7 +23,7 @@ async function pollStoryTimer(){
   const data=await res.json();
   if(!res.ok)throw Error(data.message||'Unable to retrieve story events');
   if(!storyTimerActive()||state!==snapshot||busy){if(state===snapshot&&storyTimerActive())scheduleStoryTimer(700);return}
-  const changed=data.step!==snapshot.step||data.score!==snapshot.score||data.route?.awaitingChoice!==snapshot.route?.awaitingChoice||data.puzzle?.discovered!==snapshot.puzzle?.discovered||data.puzzle?.puzzleUI?.gateReady!==snapshot.puzzle?.puzzleUI?.gateReady||JSON.stringify(data.inventory||[])!==JSON.stringify(snapshot.inventory||[]);
+  const changed=data.step!==snapshot.step||data.score!==snapshot.score||data.route?.awaitingChoice!==snapshot.route?.awaitingChoice||data.puzzle?.discovered!==snapshot.puzzle?.discovered||data.puzzle?.puzzleUI?.gateReady!==snapshot.puzzle?.puzzleUI?.gateReady||JSON.stringify(data.inventory||[])!==JSON.stringify(snapshot.inventory||[])||JSON.stringify(data.availableItems||[])!==JSON.stringify(snapshot.availableItems||[]);
   installStoryState(data);
   if(changed)render();else{syncStory();presentStoryPopup();scheduleStoryTimer()}
  }catch(e){
@@ -99,6 +99,16 @@ function drawFog(){
  if(gpsFix&&gpsFix.accuracy<=50)reveal(fogPoint({lat:gpsFix.latitude,long:gpsFix.longitude}),75);
  ctx.globalCompositeOperation='source-over';
 }
+let pickupMarkers=[],pickupMarkerKey='';
+function syncPickupMarkers(){
+ if(!hubMap||!window.L)return;
+ const items=(state?.availableItems||[]).filter(x=>x.mode==='search'),revealed=state?.fog?.revealed||[];
+ const current=state?.puzzle,locations=[...revealed];if(current?.discovered===true&&!locations.some(x=>x.step===state.step))locations.push({step:state.step,lat:current.lat??current.latitude,long:current.long??current.longitude});
+ const k=JSON.stringify([state?.token,items,locations]);if(k===pickupMarkerKey)return;pickupMarkerKey=k;for(const m of pickupMarkers)m.remove();pickupMarkers=[];
+ for(const loc of locations){const list=items.filter(x=>x.step===loc.step),pt=fogPoint(loc);if(!list.length||!pt)continue;const marker=L.marker(pt,{icon:L.divIcon({className:'cmh-pickup-marker',html:'<span>?</span>',iconSize:[30,30],iconAnchor:[15,-7]}),title:'Search discovered location'}).addTo(hubMap);
+ const popup=document.createElement('div'),heading=document.createElement('strong');heading.textContent='Search this location';popup.append(heading);for(const item of list){const p=document.createElement('p');p.textContent=item.prompt||'A hidden digital item is nearby.';const b=document.createElement('button');b.type='button';b.textContent='Search and collect';const msg=document.createElement('p');msg.setAttribute('role','status');b.onclick=async()=>{b.disabled=true;try{await window.CMHCollectItem(item.id);hubMap.closePopup()}catch(e){msg.textContent=e.message;b.disabled=false}};popup.append(p,b,msg)}marker.bindPopup(popup);pickupMarkers.push(marker);
+ }
+}
 function syncFog(){
  const fog=state?.fog,enabled=fog?.enabled===true,list=enabled&&Array.isArray(fog.revealed)?fog.revealed:[];
  if($('fogTools'))$('fogTools').hidden=!enabled;
@@ -111,7 +121,7 @@ function syncFog(){
     fogMarkers.push(L.circleMarker(pt,{radius:7,color:'#fff',weight:2,fillColor:'#398c70',fillOpacity:1}).addTo(hubMap).bindTooltip(label));
    }
   }
-  drawFog();
+  drawFog();syncPickupMarkers();
  }
 }
 if($('fogToggle'))$('fogToggle').onclick=()=>{fogClear=!fogClear;$('fogToggle').textContent=fogClear?'Restore fog':'Show streets';$('fogToggle').setAttribute('aria-pressed',String(fogClear));drawFog()};
@@ -259,5 +269,13 @@ $('open').onclick=()=>show('access');$('resume').onclick=()=>{const token=localS
 
 const resumeToken=sessionStorage.getItem('cmh-resume-token');if(resumeToken){sessionStorage.removeItem('cmh-resume-token');play('resume',{p_token:resumeToken})}
 const launchCode=sessionStorage.getItem('cmh-launch-code');if(launchCode&&!resumeToken){sessionStorage.removeItem('cmh-launch-code');$('code').value=launchCode;show('access');}
+
+
+window.CMHCollectItem=async(id)=>{
+ if(!state?.token||busy)throw Error('Please wait for the current game action.');
+ const token=state.token;busy=true;
+ try{const cfg=window.GM_CONFIG,res=await fetch(cfg.url.replace(/\/$/,'')+'/rest/v1/rpc/gm_play',{method:'POST',headers:await gameHeaders(),body:JSON.stringify({p_action:'collect',p_token:token,p_answer:id})});const data=await res.json();if(!res.ok)throw Error(data.message||'Unable to collect this item');if(state?.token!==token)return;installStoryState({...data,lastCollectedItem:id});render();if(state.step<state.total)openPanel('evidence');}
+ finally{busy=false}
+};
 
 window.CMHInvestigationSave=async(token,kind,id,entry)=>{if(busy||!state||state.token!==token)throw Error('Please wait for the current game action or reopen your adventure.');busy=true;try{const res=await fetch(window.GM_CONFIG.url.replace(/\/$/,'')+'/rest/v1/rpc/gm_case_board',{method:'POST',headers:await gameHeaders(),body:JSON.stringify({p_token:token,p_kind:kind,p_id:id,p_note:entry.note,p_link:entry.link,p_status:entry.status})});const data=await res.json();if(!res.ok)throw Error(data.message||'Could not save your investigation');if(state?.token===token){state={...state,caseBoard:data};CMHInvestigation.render(state);scheduleStoryTimer()}}finally{busy=false}};
