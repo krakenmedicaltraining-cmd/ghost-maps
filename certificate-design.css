@@ -1,0 +1,33 @@
+/* One consistent certificate layout, independent of the adventure UI theme. */
+.cmh-cert,#certificatePaper.cmh-cert{box-sizing:border-box;display:block;background:var(--cert-bg,#fffdf5);color:var(--cert-ink,#24323a);border:7px double var(--cert-accent,#987136);border-radius:3px;text-align:center;padding:clamp(18px,4vw,42px);overflow-wrap:anywhere;box-shadow:none;font:15px/1.4 system-ui,sans-serif;min-width:0}
+.cmh-cert[data-cert-border=solid],#certificatePaper.cmh-cert[data-cert-border=solid]{border-style:solid;border-width:4px}
+.cmh-cert[data-cert-border=minimal],#certificatePaper.cmh-cert[data-cert-border=minimal]{border:1px solid var(--cert-accent);border-top-width:8px}
+.cmh-cert p,#certificatePaper.cmh-cert p{color:var(--cert-ink);margin:7px 0;line-height:1.45;font-size:14px}
+.cmh-cert .cmh-cert-identity{margin:0 auto 15px}
+.cmh-cert .cmh-cert-identity img{display:block;width:auto;height:56px;max-width:85%;max-height:76px;object-fit:contain;margin:0 auto 9px;border-radius:5px}
+.cmh-cert .cmh-cert-issuer,#certificatePaper.cmh-cert .cmh-cert-issuer{font-weight:750;font-size:11px;letter-spacing:.15em;color:var(--cert-accent)}
+.cmh-cert .cmh-cert-heading,#certificatePaper.cmh-cert .cmh-cert-heading{font:700 clamp(23px,3.3vw,40px)/1.15 Georgia,serif;color:var(--cert-accent);margin:15px 0 19px}
+.cmh-cert .cmh-cert-team,#certificatePaper.cmh-cert .cmh-cert-team{font:700 clamp(22px,3vw,34px)/1.2 Georgia,serif;color:var(--cert-ink);margin:10px auto 15px;padding:0 10px 8px;border-bottom:1px solid var(--cert-accent);width:max-content;max-width:100%}
+.cmh-cert .cmh-cert-adventure,#certificatePaper.cmh-cert .cmh-cert-adventure{font:700 clamp(20px,2.6vw,28px)/1.25 Georgia,serif;color:var(--cert-ink);margin:8px 0 18px}
+.cmh-cert[data-cert-font=modern] :is(.cmh-cert-heading,.cmh-cert-team,.cmh-cert-adventure),#certificatePaper.cmh-cert[data-cert-font=modern] :is(.cmh-cert-heading,.cmh-cert-team,.cmh-cert-adventure){font-family:system-ui,sans-serif}
+.cmh-cert .cmh-cert-details{border-top:1px solid var(--cert-accent);padding-top:9px;margin-top:20px}
+.cmh-cert .cmh-cert-ref,.cmh-cert .cmh-cert-footer,.cmh-cert .cmh-cert-disclaimer,#certificatePaper.cmh-cert :is(.cmh-cert-ref,.cmh-cert-footer,.cmh-cert-disclaimer){font-size:11px;line-height:1.35}
+.cmh-cert .cmh-cert-footer{margin-top:16px}
+.cert-designer-grid{display:grid;grid-template-columns:minmax(250px,1fr) minmax(280px,1.3fr);gap:20px;align-items:start}
+.cert-designer-grid>div{min-width:0}
+.cert-designer-grid label{display:block;margin:10px 0}
+.cert-designer-grid label input:not([type=checkbox]),.cert-designer-grid label select,.cert-designer-grid label textarea{display:block;width:100%;margin-top:5px}
+.cert-designer-grid label input[type=color]{height:42px;padding:3px}
+.cert-designer-grid label input[type=checkbox]{width:auto;margin-right:7px}
+.cert-designer-grid .cert-swatches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.cert-designer-grid .cert-preview-wrap{position:sticky;top:12px;min-width:0}
+.cert-designer-grid .cert-preview-wrap h3{margin-top:0}
+.cert-preview-toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+@media(max-width:950px){.cert-designer-grid{grid-template-columns:1fr}.cert-designer-grid .cert-preview-wrap{position:static}}
+@media print{body.print-certificate #certificatePaper.cmh-cert,body.print-cert-preview #certPreview.cmh-cert{background:var(--cert-bg)!important;color:var(--cert-ink)!important;border-color:var(--cert-accent)!important;print-color-adjust:exact;-webkit-print-color-adjust:exact;min-height:0!important;break-inside:avoid;box-shadow:none}body.print-cert-preview *{visibility:hidden!important}body.print-cert-preview #certPreview,body.print-cert-preview #certPreview *{visibility:visible!important}body.print-cert-preview #certPreview{position:absolute!important;left:0;top:0;width:100%;margin:0}body.print-cert-preview{background:white!important;margin:0}}
+
+@media print{
+ body.print-cert-preview header,body.print-cert-preview .workspace-nav,body.print-cert-preview #status,body.print-cert-preview #work-certificate>section>h2,body.print-cert-preview #work-certificate>section>p,body.print-cert-preview .cert-designer-grid>div:first-child,body.print-cert-preview .cert-preview-wrap>h3,body.print-cert-preview .cert-preview-wrap>p,body.print-cert-preview .cert-preview-toolbar{display:none!important}
+ body.print-cert-preview :is(.studio-shell,.studio-content,main,#work-certificate,#work-certificate>section,#certificateDesigner,.cert-designer-grid,.cert-preview-wrap){display:block!important;position:static!important;overflow:visible!important;width:100%!important;height:auto!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;background:transparent!important}
+ body.print-cert-preview #certPreview.cmh-cert{position:static!important;margin:0!important}
+}

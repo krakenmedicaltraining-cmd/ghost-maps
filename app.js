@@ -57,8 +57,7 @@ function arrivalPopupEvent(){
 function rememberArrival(ev){arrivalMemory.add(ev.seenKey);try{localStorage.setItem(ev.seenKey,'1')}catch(_){}}
 function renderCertificate(){
  const panel=$('certificatePanel'),c=state?.certificate;if(!panel)return;panel.hidden=!c;if(!c)return;
- $('certificateTeam').textContent=c.team||state.team;$('certificateAdventure').textContent=c.adventure||state.adventure?.title||'Adventure';$('certificateScore').textContent='Score: '+c.score+' / '+c.maxScore;
- const issued=new Date(c.issuedAt);$('certificateDate').textContent='Issued '+(Number.isNaN(issued.valueOf())?'on completion':issued.toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric'}));$('certificateCode').textContent='Certificate reference: '+c.code;
+ CMHCertificate.render($('certificatePaper'),{...c,team:c.team||state.team,adventure:c.adventure||state.adventure?.title||'Adventure'});
 }
 if($('printCertificate'))$('printCertificate').onclick=()=>{if(!state?.certificate)return;document.body.classList.add('print-certificate');try{window.print()}finally{document.body.classList.remove('print-certificate')}};
 
