@@ -1,6 +1,6 @@
 // v0.12. Inventory is a projection of unlocked server evidence, never the creator draft.
 window.CMHInvestigation=(()=>{
- const $=id=>document.getElementById(id),labels={clue:'Clue',object:'Object',document:'Document',photograph:'Photograph',recording:'Recording',key:'Key',artefact:'Artefact'};
+ const $=id=>document.getElementById(id),labels={clue:'Clue',object:'Object',document:'Document',photograph:'Photograph',recording:'Recording',key:'Key',artefact:'Artefact',tool:'Tool',equipment:'Equipment',ingredient:'Ingredient',charm:'Charm',token:'Token',map:'Map'};
  let current=null,signature='',activeToken='',saving=false;const drafts=new Map();
  const own=(o,k)=>o&&Object.hasOwn(o,k)?o[k]:null;
  function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
